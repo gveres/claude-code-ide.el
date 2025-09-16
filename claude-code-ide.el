@@ -65,6 +65,7 @@
 (require 'claude-code-ide-transient)
 (require 'claude-code-ide-mcp-server)
 (require 'claude-code-ide-emacs-tools)
+(require 'claude-code-ide-terminal)
 
 ;; External variable declarations
 (defvar eat-terminal)
@@ -94,6 +95,11 @@
   "Claude Code integration for Emacs."
   :group 'tools
   :prefix "claude-code-ide-")
+
+(defgroup claude-code-ide-terminal nil
+  "Terminal customization for Claude Code IDE."
+  :group 'claude-code-ide
+  :prefix "claude-code-ide-terminal-")
 
 (defcustom claude-code-ide-cli-path "claude"
   "Path to the Claude Code CLI executable."
@@ -267,6 +273,15 @@ a more stable viewing experience when working with multiple windows."
   :type 'boolean
   :group 'claude-code-ide)
 
+(defcustom claude-code-ide-use-custom-terminal-mode t
+  "Whether to use the custom Claude Code terminal mode.
+When non-nil (default), terminal buffers will use claude-code-ide-terminal-mode
+which provides customizable appearance and behavior independent from the
+underlying terminal emulator.  When nil, buffers will use the standard
+vterm or eat modes directly."
+  :type 'boolean
+  :group 'claude-code-ide)
+
 (define-obsolete-variable-alias
   'claude-code-ide-eat-initialization-delay
   'claude-code-ide-terminal-initialization-delay
@@ -409,54 +424,67 @@ cursor management, and process buffering for superior user experience."
 
 (defun claude-code-ide--terminal-send-string (string)
   "Send STRING to the terminal in the current buffer."
-  (cond
-   ((eq claude-code-ide-terminal-backend 'vterm)
-    (vterm-send-string string))
-   ((eq claude-code-ide-terminal-backend 'eat)
-    (when eat-terminal
-      (eat-term-send-string eat-terminal string)))
-   (t
-    (error "Unknown terminal backend: %s" claude-code-ide-terminal-backend))))
+  (if (claude-code-ide-terminal-buffer-p)
+      (claude-code-ide-terminal-send-string string)
+    ;; Fallback to direct backend calls for non-terminal-mode buffers
+    (cond
+     ((eq claude-code-ide-terminal-backend 'vterm)
+      (vterm-send-string string))
+     ((eq claude-code-ide-terminal-backend 'eat)
+      (when eat-terminal
+        (eat-term-send-string eat-terminal string)))
+     (t
+      (error "Unknown terminal backend: %s" claude-code-ide-terminal-backend)))))
 
 (defun claude-code-ide--terminal-send-escape ()
   "Send escape key to the terminal in the current buffer."
-  (cond
-   ((eq claude-code-ide-terminal-backend 'vterm)
-    (vterm-send-escape))
-   ((eq claude-code-ide-terminal-backend 'eat)
-    (when eat-terminal
-      (eat-term-send-string eat-terminal "\e")))
-   (t
-    (error "Unknown terminal backend: %s" claude-code-ide-terminal-backend))))
+  (if (claude-code-ide-terminal-buffer-p)
+      (claude-code-ide-terminal-send-string "\e")
+    ;; Fallback to direct backend calls for non-terminal-mode buffers
+    (cond
+     ((eq claude-code-ide-terminal-backend 'vterm)
+      (vterm-send-escape))
+     ((eq claude-code-ide-terminal-backend 'eat)
+      (when eat-terminal
+        (eat-term-send-string eat-terminal "\e")))
+     (t
+      (error "Unknown terminal backend: %s" claude-code-ide-terminal-backend)))))
 
 (defun claude-code-ide--terminal-send-return ()
   "Send return key to the terminal in the current buffer."
-  (cond
-   ((eq claude-code-ide-terminal-backend 'vterm)
-    (vterm-send-return))
-   ((eq claude-code-ide-terminal-backend 'eat)
-    (when eat-terminal
-      (eat-term-send-string eat-terminal "\r")))
-   (t
-    (error "Unknown terminal backend: %s" claude-code-ide-terminal-backend))))
+  (if (claude-code-ide-terminal-buffer-p)
+      (claude-code-ide-terminal-send-string "\r")
+    ;; Fallback to direct backend calls for non-terminal-mode buffers
+    (cond
+     ((eq claude-code-ide-terminal-backend 'vterm)
+      (vterm-send-return))
+     ((eq claude-code-ide-terminal-backend 'eat)
+      (when eat-terminal
+        (eat-term-send-string eat-terminal "\r")))
+     (t
+      (error "Unknown terminal backend: %s" claude-code-ide-terminal-backend)))))
 
 (defun claude-code-ide--setup-terminal-keybindings ()
   "Set up keybindings for the Claude Code terminal buffer.
 This function binds:
-- M-RET (Alt-Return) to insert a newline
+- S-RET (Shift-Return) to insert a newline
 - C-<escape> to send escape"
-  (cond
-   ((eq claude-code-ide-terminal-backend 'vterm)
-    ;; For vterm, we set up local keybindings in vterm-mode-map
-    (local-set-key (kbd "S-<return>") #'claude-code-ide-insert-newline)
-    (local-set-key (kbd "C-<escape>") #'claude-code-ide-send-escape))
-   ((eq claude-code-ide-terminal-backend 'eat)
-    ;; For eat, we need to modify the semi-char mode map which is the default
-    ;; We use local-set-key to make it buffer-local
-    (local-set-key (kbd "S-<return>") #'claude-code-ide-insert-newline)
-    (local-set-key (kbd "C-<escape>") #'claude-code-ide-send-escape))
-   (t
-    (error "Unknown terminal backend: %s" claude-code-ide-terminal-backend))))
+  (if (claude-code-ide-terminal-buffer-p)
+      ;; Keybindings are already set up in claude-code-ide-terminal-mode-map
+      nil
+    ;; Fallback for buffers not using the custom terminal mode
+    (cond
+     ((eq claude-code-ide-terminal-backend 'vterm)
+      ;; For vterm, we set up local keybindings in vterm-mode-map
+      (local-set-key (kbd "S-<return>") #'claude-code-ide-insert-newline)
+      (local-set-key (kbd "C-<escape>") #'claude-code-ide-send-escape))
+     ((eq claude-code-ide-terminal-backend 'eat)
+      ;; For eat, we need to modify the semi-char mode map which is the default
+      ;; We use local-set-key to make it buffer-local
+      (local-set-key (kbd "S-<return>") #'claude-code-ide-insert-newline)
+      (local-set-key (kbd "C-<escape>") #'claude-code-ide-send-escape))
+     (t
+      (error "Unknown terminal backend: %s" claude-code-ide-terminal-backend)))))
 
 ;;; Terminal Reflow Glitch Prevention
 ;;
@@ -822,7 +850,10 @@ Signals an error if terminal fails to initialize."
             (error "Failed to create vterm buffer.  Please ensure vterm is properly installed and compiled"))
           ;; Configure vterm buffer for optimal performance
           (with-current-buffer buffer
-            (claude-code-ide--configure-vterm-buffer))
+            (claude-code-ide--configure-vterm-buffer)
+            ;; Set up custom terminal mode if enabled
+            (when claude-code-ide-use-custom-terminal-mode
+              (claude-code-ide-terminal--setup-mode buffer 'vterm)))
           ;; Get the process that vterm created
           (let ((process (get-buffer-process buffer)))
             (unless process
@@ -848,6 +879,9 @@ Signals an error if terminal fails to initialize."
           (when claude-code-ide-eat-preserve-position
             (setq-local eat--synchronize-scroll-function
                         #'claude-code-ide--terminal-position-keeper))
+          ;; Set up custom terminal mode if enabled
+          (when claude-code-ide-use-custom-terminal-mode
+            (claude-code-ide-terminal--setup-mode buffer 'eat))
           ;; Prepend our env vars to the buffer-local process-environment
           (setq-local process-environment
                       (append env-vars process-environment))
@@ -1161,6 +1195,40 @@ If no Claude windows are visible, show the most recently accessed one."
      ;; No recent session available
      (t
       (user-error "No recent Claude Code session to toggle")))))
+
+;;;###autoload
+(defun claude-code-ide-refresh-terminal-customizations ()
+  "Refresh terminal customizations for the current Claude Code session."
+  (interactive)
+  (let ((buffer-name (claude-code-ide--get-buffer-name)))
+    (if-let ((buffer (get-buffer buffer-name)))
+        (with-current-buffer buffer
+          (if (claude-code-ide-terminal-buffer-p)
+              (progn
+                (claude-code-ide-terminal-refresh-customizations)
+                (message "Claude Code terminal customizations refreshed"))
+            (message "Current buffer is not using claude-code-ide-terminal-mode")))
+      (user-error "No Claude Code session for this project"))))
+
+;;;###autoload
+(defun claude-code-ide-terminal-info ()
+  "Show information about the current Claude Code terminal."
+  (interactive)
+  (let ((buffer-name (claude-code-ide--get-buffer-name)))
+    (if-let ((buffer (get-buffer buffer-name)))
+        (with-current-buffer buffer
+          (message "Claude Code Terminal Info:
+- Buffer: %s
+- Backend: %s
+- Custom mode: %s
+- Major mode: %s"
+                   (buffer-name)
+                   (if (boundp 'claude-code-ide-terminal--backend)
+                       claude-code-ide-terminal--backend
+                     claude-code-ide-terminal-backend)
+                   (if (claude-code-ide-terminal-buffer-p) "Yes" "No")
+                   major-mode))
+      (user-error "No Claude Code session for this project"))))
 
 (provide 'claude-code-ide)
 

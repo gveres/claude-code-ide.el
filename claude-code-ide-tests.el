@@ -2272,6 +2272,90 @@ have completed before cleanup.  Waits up to 5 seconds."
           (should (equal (plist-get file-path-arg :description)
                          "Path to the file to analyze for symbols")))))))
 
+(ert-deftest claude-code-ide-test-terminal-mode-setup ()
+  "Test claude-code-ide-terminal-mode setup and configuration."
+  (let ((test-buffer (generate-new-buffer "*test-terminal*"))
+        (claude-code-ide-use-custom-terminal-mode t))
+    (unwind-protect
+        (with-current-buffer test-buffer
+          ;; Set up the terminal mode
+          (claude-code-ide-terminal--setup-mode test-buffer 'vterm)
+
+          ;; Verify the mode is set correctly
+          (should (eq major-mode 'claude-code-ide-terminal-mode))
+          (should (eq claude-code-ide-terminal--backend 'vterm))
+          (should (claude-code-ide-terminal-buffer-p))
+
+          ;; Test backend detection
+          (should (claude-code-ide-terminal-backend-p 'vterm))
+          (should-not (claude-code-ide-terminal-backend-p 'eat))
+
+          ;; Test terminal mode info function with mocked dependencies
+          (let ((info-called nil))
+            (cl-letf (((symbol-function 'claude-code-ide--get-buffer-name)
+                       (lambda (&optional _dir) (buffer-name test-buffer)))
+                      ((symbol-function 'get-buffer)
+                       (lambda (name) (if (equal name (buffer-name test-buffer)) test-buffer nil)))
+                      ((symbol-function 'message)
+                       (lambda (fmt &rest args)
+                         (setq info-called (apply #'format fmt args)))))
+              (claude-code-ide-terminal-info)
+              (should (string-match-p "Backend: vterm" info-called))
+              (should (string-match-p "Custom mode: Yes" info-called)))))
+      (kill-buffer test-buffer))))
+
+(ert-deftest claude-code-ide-test-terminal-mode-customizations ()
+  "Test terminal mode customization options."
+  (let ((test-buffer (generate-new-buffer "*test-terminal*"))
+        (claude-code-ide-terminal-cursor-type 'bar)
+        (claude-code-ide-terminal-line-spacing 2)
+        (claude-code-ide-terminal-left-margin-width 5))
+    (unwind-protect
+        (with-current-buffer test-buffer
+          ;; Set up the terminal mode
+          (claude-code-ide-terminal--setup-mode test-buffer 'eat)
+
+          ;; Verify customizations are applied
+          (should (eq cursor-type 'bar))
+          (should (eq line-spacing 2))
+          (should (eq left-margin-width 5))
+
+          ;; Test refresh functionality
+          (let ((claude-code-ide-terminal-cursor-type 'box))
+            (claude-code-ide-terminal-refresh-customizations)
+            (should (eq cursor-type 'box))))
+      (kill-buffer test-buffer))))
+
+(ert-deftest claude-code-ide-test-terminal-mode-fallback ()
+  "Test fallback behavior when custom terminal mode is disabled."
+  (let ((test-buffer (generate-new-buffer "*test-terminal*"))
+        (claude-code-ide-use-custom-terminal-mode nil))
+    (unwind-protect
+        (with-current-buffer test-buffer
+          ;; With custom mode disabled, setup should not change the mode
+          (claude-code-ide-terminal--setup-mode test-buffer 'vterm)
+
+          ;; Mode should not be changed to claude-code-ide-terminal-mode
+          (should-not (eq major-mode 'claude-code-ide-terminal-mode))
+          (should-not (claude-code-ide-terminal-buffer-p)))
+      (kill-buffer test-buffer))))
+
+
+(ert-deftest claude-code-ide-test-terminal-mode-keybindings ()
+  "Test that custom terminal mode has proper keybindings."
+  (let ((test-buffer (generate-new-buffer "*test-terminal*"))
+        (claude-code-ide-use-custom-terminal-mode t))
+    (unwind-protect
+        (with-current-buffer test-buffer
+          ;; Set up the terminal mode
+          (claude-code-ide-terminal--setup-mode test-buffer 'vterm)
+
+          ;; Check that keybindings are set up in the mode map
+          (should (keymapp claude-code-ide-terminal-mode-map))
+          (should (lookup-key claude-code-ide-terminal-mode-map (kbd "S-<return>")))
+          (should (lookup-key claude-code-ide-terminal-mode-map (kbd "C-<escape>"))))
+      (kill-buffer test-buffer))))
+
 (provide 'claude-code-ide-tests)
 
 ;; Local Variables:
